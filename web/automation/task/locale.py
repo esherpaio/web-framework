@@ -65,7 +65,7 @@ class LocaleSyncer(Automator):
     ) -> dict[str, Currency]:
         missing_codes = sorted(codes - rates.keys())
         if rates and missing_codes:
-            log.error(f"No ECB rates for currencies: {missing_codes}")
+            log.warning(f"No ECB rates for currencies: {missing_codes}")
 
         rate_codes = codes & rates.keys()
         rows: dict[str, Currency] = cls._get_or_create(s, Currency.code, rate_codes)
