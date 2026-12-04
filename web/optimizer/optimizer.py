@@ -100,7 +100,9 @@ class Optimizer(metaclass=Singleton):
         cacheable: bool,
     ) -> None:
         if cacheable and "Cache-Control" not in response.headers:
-            response.headers["Cache-Control"] = self._policy().cache_control
+            policy = self._policy()
+            response.headers["Cache-Control"] = policy.cache_control
+            response.headers["CDN-Cache-Control"] = policy.cdn_cache_control
         if encoding is not None:
             response.headers["Content-Encoding"] = encoding
         response.vary.add("Accept-Encoding")

@@ -22,11 +22,12 @@ class CachePolicy(NamedTuple):
 
     @property
     def cache_control(self) -> str:
+        return f"public, max-age={self.browser_max_s}"
+
+    @property
+    def cdn_cache_control(self) -> str:
         return (
-            "public, "
-            f"max-age={self.browser_max_s}, "
-            f"s-maxage={self.cdn_max_s}, "
-            f"stale-while-revalidate={self.cdn_stale_max_s}"
+            f"max-age={self.cdn_max_s}, stale-while-revalidate={self.cdn_stale_max_s}"
         )
 
 
