@@ -12,6 +12,8 @@ from web.database.model import AppRoute
 from web.locale import current_locale
 from web.setup import config
 
+EMPTY_VALUES = (None, [], {})
+
 
 class SchemaId(StrEnum):
     WEBSITE = "#website"
@@ -55,10 +57,7 @@ class Schema:
 
     @data.setter
     def data(self, data: dict) -> None:
-        for key, value in data.copy().items():
-            if value is None:
-                data.pop(key)
-        self._data = data
+        self._data = _remove_empty(data)
 
     @property
     def tag(self) -> Markup:
@@ -377,3 +376,12 @@ def gen_schemas(
             schemas.append(SchemaOrganization())
         schemas.append(SchemaWebPage(route.name, route.description))
     return schemas
+
+
+def _remove_empty(value: Any) -> Any:
+    if isinstance(value, dict):
+        pairs = ((key, _remove_empty(x)) for key, x in value.items())
+        return {key: x for key, x in pairs if x not in EMPTY_VALUES}
+    if isinstance(value, list):
+        return [x for x in map(_remove_empty, value) if x not in EMPTY_VALUES]
+    return value
