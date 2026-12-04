@@ -12,7 +12,7 @@ from web.database.model import AppRoute
 from web.locale import current_locale
 from web.setup import config
 
-EMPTY_VALUES = (None, [], {})
+EMPTY_VALUES: tuple[Any, ...] = (None, [], {})
 
 
 class SchemaId(StrEnum):
