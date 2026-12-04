@@ -8,7 +8,7 @@ from web.logger import log
 from web.setup import config
 from web.utils import Singleton
 
-from .cache import CacheKey, ResponseCache
+from .cache import CacheKey, CachePolicy, ResponseCache
 from .compression import compress, negotiate_encoding
 from .enum import CacheStatus, Encoding, G
 from .minification import minification_for, minify
@@ -48,6 +48,10 @@ class Optimizer(metaclass=Singleton):
             return view(*args, **kwargs)
 
         return wrapped_view
+
+    @staticmethod
+    def set_policy(policy: CachePolicy) -> None:
+        setattr(g, G.CACHE_POLICY, policy)
 
     def after_request(self, response: Response) -> Response:
         if not self._should_optimize(response):
@@ -89,19 +93,14 @@ class Optimizer(metaclass=Singleton):
             response.set_data(compress(response.get_data(), encoding))
             log.debug(f"Optimizer compressed {request.full_path}")
 
-    @staticmethod
     def _set_headers(
+        self,
         response: Response,
         encoding: Encoding | None,
         cacheable: bool,
     ) -> None:
         if cacheable and "Cache-Control" not in response.headers:
-            response.headers["Cache-Control"] = (
-                "public, "
-                f"max-age={config.OPTIMIZER_BROWSER_CACHE_MAX_S}, "
-                f"s-maxage={config.OPTIMIZER_CDN_CACHE_MAX_S}, "
-                f"stale-while-revalidate={config.OPTIMIZER_CDN_STALE_MAX_S}"
-            )
+            response.headers["Cache-Control"] = self._policy().cache_control
         if encoding is not None:
             response.headers["Content-Encoding"] = encoding
         response.vary.add("Accept-Encoding")
@@ -114,7 +113,8 @@ class Optimizer(metaclass=Singleton):
     ) -> None:
         key = self._cache_key(encoding)
         if cacheable:
-            if self._cache.set(key, response):
+            server_max_s = self._policy().server_max_s
+            if self._cache.set(key, response, server_max_s):
                 log.info(f"Optimizer cached {request.full_path}")
         elif self._forbids_caching(response):
             self._cache.delete(key)
@@ -146,6 +146,18 @@ class Optimizer(metaclass=Singleton):
         )
 
     @staticmethod
+    def _policy() -> CachePolicy:
+        policy = g.get(G.CACHE_POLICY)
+        if policy is not None:
+            return policy
+        return CachePolicy(
+            server_max_s=config.OPTIMIZER_SERVER_CACHE_MAX_S,
+            cdn_max_s=config.OPTIMIZER_CDN_CACHE_MAX_S,
+            cdn_stale_max_s=config.OPTIMIZER_CDN_STALE_MAX_S,
+            browser_max_s=config.OPTIMIZER_BROWSER_CACHE_MAX_S,
+        )
+
+    @staticmethod
     def _forbids_caching(response: Response) -> bool:
         return any(x in response.cache_control for x in FORBIDDING_DIRECTIVES)
 
@@ -165,10 +177,7 @@ class Optimizer(metaclass=Singleton):
         max_mb = config.OPTIMIZER_SERVER_CACHE_MAX_MB
         if max_mb is None:
             max_mb = DEFAULT_SERVER_CACHE_MAX_MB
-        return ResponseCache(
-            max_age_s=config.OPTIMIZER_SERVER_CACHE_MAX_S,
-            max_bytes=max_mb * 1024 * 1024,
-        )
+        return ResponseCache(max_bytes=max_mb * 1024 * 1024)
 
     @staticmethod
     def _cache_status() -> CacheStatus | None:

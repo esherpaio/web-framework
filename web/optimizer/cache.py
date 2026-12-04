@@ -14,16 +14,32 @@ class CacheKey(NamedTuple):
     encoding: Encoding | None
 
 
+class CachePolicy(NamedTuple):
+    server_max_s: int
+    cdn_max_s: int
+    cdn_stale_max_s: int
+    browser_max_s: int
+
+    @property
+    def cache_control(self) -> str:
+        return (
+            "public, "
+            f"max-age={self.browser_max_s}, "
+            f"s-maxage={self.cdn_max_s}, "
+            f"stale-while-revalidate={self.cdn_stale_max_s}"
+        )
+
+
 class CachedResponse(NamedTuple):
-    stored_at: float
+    expires_at: float
     status_code: int
     headers: tuple[tuple[str, str], ...]
     data: bytes
 
     @classmethod
-    def from_response(cls, response: Response) -> "CachedResponse":
+    def from_response(cls, response: Response, max_age_s: int) -> "CachedResponse":
         return cls(
-            stored_at=time.monotonic(),
+            expires_at=time.monotonic() + max_age_s,
             status_code=response.status_code,
             headers=tuple(response.headers),
             data=response.get_data(as_text=False),
@@ -33,8 +49,8 @@ class CachedResponse(NamedTuple):
     def size(self) -> int:
         return len(self.data) + sum(len(k) + len(v) for k, v in self.headers)
 
-    def is_expired(self, max_age_s: int) -> bool:
-        return time.monotonic() - self.stored_at >= max_age_s
+    def is_expired(self) -> bool:
+        return time.monotonic() >= self.expires_at
 
     def to_response(self) -> Response:
         response = make_response(self.data, self.status_code)
@@ -43,8 +59,7 @@ class CachedResponse(NamedTuple):
 
 
 class ResponseCache:
-    def __init__(self, max_age_s: int, max_bytes: int) -> None:
-        self._max_age_s = max_age_s
+    def __init__(self, max_bytes: int) -> None:
         self._max_bytes = max_bytes
         self._entries: OrderedDict[CacheKey, CachedResponse] = OrderedDict()
         self._size = 0
@@ -55,16 +70,16 @@ class ResponseCache:
             entry = self._entries.get(key)
             if entry is None:
                 return None
-            if entry.is_expired(self._max_age_s):
+            if entry.is_expired():
                 self._remove(key)
                 return None
             self._entries.move_to_end(key)
         return entry.to_response()
 
-    def set(self, key: CacheKey, response: Response) -> bool:
-        if self._max_age_s <= 0 or self._max_bytes <= 0:
+    def set(self, key: CacheKey, response: Response, max_age_s: int) -> bool:
+        if max_age_s <= 0 or self._max_bytes <= 0:
             return False
-        entry = CachedResponse.from_response(response)
+        entry = CachedResponse.from_response(response, max_age_s)
         with self._lock:
             self._remove(key)
             if entry.size > self._max_bytes:

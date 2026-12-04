@@ -19,3 +19,4 @@ class CacheStatus(StrEnum):
 
 class G(StrEnum):
     CACHE_STATUS = "_optimizer_cache_status"
+    CACHE_POLICY = "_optimizer_cache_policy"
